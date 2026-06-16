@@ -1,6 +1,7 @@
 import { ok, handle } from "@/lib/api";
 import { getSession } from "@/lib/auth";
 
+export const dynamic = "force-dynamic";
 export async function GET() {
   return handle(async () => {
     const s = await getSession();
