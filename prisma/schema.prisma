@@ -1,0 +1,161 @@
+// ════════════════════════════════════════════════════════════════
+//  Mediaserv Minds — Booking Platform · Prisma Schema
+//  PostgreSQL. Run: npx prisma migrate dev --name init
+// ════════════════════════════════════════════════════════════════
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────── ENUMS ───────────────
+
+enum Role {
+  ADMIN
+  TEAM
+  CUSTOMER
+}
+
+enum ResourceType {
+  STUDIO
+  MEETING_ROOM
+  EQUIPMENT
+}
+
+enum BookingType {
+  STUDIO_SESSION
+  MEETING
+  EQUIPMENT_RENTAL
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+  CANCELLED
+  COMPLETED
+}
+
+enum NotificationType {
+  BOOKING_CONFIRMATION
+  STATUS_UPDATE
+  TEAM_ALERT
+}
+
+// ─────────────── USERS ───────────────
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  phone        String?
+  role         Role     @default(CUSTOMER)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  bookingsCreated Booking[]      @relation("CreatedBy")
+  notifications   Notification[]
+
+  @@index([role])
+}
+
+// ─────────────── RESOURCES ───────────────
+// Studio rooms, meeting rooms, and equipment all live here,
+// discriminated by `type`. Equipment can be linked to a parent room.
+
+model Resource {
+  id          String       @id @default(cuid())
+  name        String
+  type        ResourceType
+  description String?
+  capacity    Int?         // people (rooms) — null for equipment
+  imageUrl    String?
+  // Operating window, minutes from midnight (e.g. 540 = 09:00)
+  openMinute  Int          @default(540)
+  closeMinute Int          @default(1440)
+  // 15 / 30 / 60-minute booking granularity
+  slotMinutes Int          @default(15)
+  active      Boolean      @default(true)
+  sortOrder   Int          @default(0)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  bookings Booking[]
+
+  @@index([type])
+  @@index([active])
+}
+
+// ─────────────── SERVICES ───────────────
+// Catalog items an admin can manage (e.g. "Podcast recording").
+
+model Service {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  priceCents  Int      @default(0)
+  durationMin Int      @default(60)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ─────────────── BOOKINGS ───────────────
+
+model Booking {
+  id            String        @id @default(cuid())
+  customerName  String
+  phone         String
+  email         String
+  type          BookingType
+  resource      Resource      @relation(fields: [resourceId], references: [id], onDelete: Restrict)
+  resourceId    String
+  // Stored in UTC. startTime < endTime enforced in app + DB constraint.
+  startTime     DateTime
+  endTime       DateTime
+  status        BookingStatus @default(PENDING)
+  notes         String?
+  equipment     String[]      @default([]) // e.g. ["Projector","HDMI"]
+  createdBy     User?         @relation("CreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdById   String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  notifications Notification[]
+
+  @@index([resourceId, startTime])
+  @@index([status])
+  @@index([startTime])
+}
+
+// ─────────────── NOTIFICATIONS ───────────────
+
+model Notification {
+  id        String           @id @default(cuid())
+  type      NotificationType
+  title     String
+  body      String
+  read      Boolean          @default(false)
+  user      User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String?
+  booking   Booking?         @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  bookingId String?
+  createdAt DateTime         @default(now())
+
+  @@index([userId, read])
+}
+
+// ─────────────── SETTINGS ───────────────
+// Singleton-ish key/value store for editable website content & config.
+
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
